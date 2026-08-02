@@ -14,11 +14,26 @@ Breast cancer is driven by widespread dysregulation of gene expression relative 
 
 ## Dataset
 
-- **Source:** [NCI Genomic Data Commons (GDC)](https://portal.gdc.cancer.gov/) — TCGA-BRCA project.
-- **Assay:** RNA-Seq, STAR-aligned gene-level counts (`TCGA-BRCA.star_counts.tsv`).
-- **Clinical/metadata:** `TCGA-BRCA.clinical.tsv`, used to derive each sample's tissue type (Tumor vs. Normal) from the `tissue_type.samples` field.
+- **Source:** [UCSC Xena](https://xenabrowser.net/) GDC hub (`https://gdc.xenahubs.net`), mirroring [NCI Genomic Data Commons (GDC)](https://portal.gdc.cancer.gov/) — **GDC TCGA Breast Cancer (BRCA)** cohort.
+- **Expression data:** `TCGA-BRCA.star_counts.tsv` — gene expression RNA-Seq, STAR-aligned counts. 60,661 gene identifiers × 1,226 samples. Values are provided by Xena already in **log2(count + 1)** units. Gene/ID mapping uses the GENCODE v36 annotation GTF probemap.
+- **Clinical/metadata:** `TCGA-BRCA.clinical.tsv` — phenotype data, 1,255 samples × 85 identifiers, used to derive each sample's tissue type (Tumor vs. Normal) from the `tissue_type.samples` field.
 - **Cohort size (post cleaning):** 1,118 tumor samples and 137 normal samples available in the full clinical file. For computational efficiency, an analysis subset of 200 samples (100 tumor / 100 normal) was randomly selected (`random_state=42`); after matching against the columns actually present in the counts matrix, the final working cohort used was **100 tumor vs. 83 normal samples (183 total)**.
-- **Raw acquisition note:** the underlying per-sample files were originally downloaded in bulk (~1,231 files) directly from GDC via `gdc-client` and merged into a single gene × sample matrix; this repository's pipeline picks up from that already-merged counts matrix and the clinical/metadata table.
+
+## Data Acquisition
+
+This analysis uses TCGA-BRCA RNA-Seq data pulled from UCSC Xena's GDC hub. Because of file size, **raw data is not included in this repository** — download it yourself before running the notebook:
+
+1. Download the two required files from UCSC Xena:
+   - `TCGA-BRCA.star_counts.tsv` (gzipped, ~737 MB) — https://gdc-hub.s3.us-east-1.amazonaws.com/download/TCGA-BRCA.star_counts.tsv.gz
+   - `TCGA-BRCA.clinical.tsv` (gzipped, ~2 MB) — https://gdc-hub.s3.us-east-1.amazonaws.com/download/TCGA-BRCA.clinical.tsv.gz
+   - Both datasets can also be browsed directly on the [GDC TCGA Breast Cancer (BRCA) cohort page](https://xenabrowser.net/datapages/?cohort=GDC%20TCGA%20Breast%20Cancer%20(BRCA)) on UCSC Xena, which links to full metadata for each dataset.
+2. Decompress the `.gz` files and place both `.tsv` files in a `data/` folder at the repository root:
+   ```
+   data/
+   ├── TCGA-BRCA.star_counts.tsv
+   └── TCGA-BRCA.clinical.tsv
+   ```
+3. Run `dge_analysis.ipynb` top to bottom. All figures and tables are written automatically to `results/figures/`, `results/tables/`, and `results/enrichr/`.
 
 ## Pipeline / Methodology
 
@@ -30,11 +45,11 @@ Breast cancer is driven by widespread dysregulation of gene expression relative 
 2. **Filtering & normalization**
    - Remove genes with zero counts across all samples.
    - Keep only genes with count > 10 in at least 10% of samples (low-expression filtering).
-   - Apply a `log2(count + 1)` variance-stabilizing transformation ahead of parametric testing.
+   - Apply a `log2(count + 1)` transformation ahead of parametric testing.
 
 3. **Exploratory Data Analysis (EDA)**
    - **Sample composition plot** — verifies group balance between Tumor and Normal before testing.
-   - **Expression distribution plot** — confirms the expected right-skewed, negative-binomial-like shape of raw RNA-Seq counts and justifies the log-transform.
+   - **Expression distribution plot** — confirms the expected right-skewed, negative-binomial-like shape of RNA-Seq counts and justifies the log-transform.
    - **PCA (2 components)** on standardized, log-transformed expression — checks whether Tumor and Normal samples separate along the top principal components and screens for batch effects.
 
 4. **Differential gene expression testing**
@@ -73,8 +88,8 @@ The identified DEGs align with established hallmarks of cancer:
 
 ```
 .
-├── data/
-│   ├── TCGA-BRCA.clinical.tsv        # Clinical/sample metadata from GDC
+├── data/                             # not included in repo — see "Data Acquisition"
+│   ├── TCGA-BRCA.clinical.tsv        # Clinical/sample metadata from UCSC Xena / GDC
 │   └── TCGA-BRCA.star_counts.tsv     # STAR gene-level counts matrix (genes x samples)
 ├── dge_analysis.ipynb                # Main analysis notebook (this pipeline)
 ├── results/
@@ -106,7 +121,7 @@ The identified DEGs align with established hallmarks of cancer:
 
 ## How to Reproduce
 
-1. Place `TCGA-BRCA.clinical.tsv` and `TCGA-BRCA.star_counts.tsv` (obtained from GDC / UCSC Xena) inside a `data/` folder at the repository root.
+1. Follow the **Data Acquisition** steps above to download and place the two required files in `data/`.
 2. Install dependencies:
    ```bash
    pip install pandas numpy matplotlib seaborn scipy statsmodels scikit-learn gseapy
@@ -116,7 +131,7 @@ The identified DEGs align with established hallmarks of cancer:
 ## Skills Demonstrated
 
 - Acquisition and wrangling of large public genomics datasets (TCGA / GDC / UCSC Xena)
-- RNA-Seq count filtering and variance-stabilizing normalization
+- RNA-Seq count filtering and normalization
 - High-throughput statistical hypothesis testing with proper multiple-testing correction (FDR)
 - Exploratory data analysis: PCA, distribution diagnostics, hierarchical/heatmap visualization
 - Biological interpretation of omics results via pathway/GO enrichment
@@ -124,6 +139,7 @@ The identified DEGs align with established hallmarks of cancer:
 
 ## Limitations & Future Work
 
+- The Xena `star_counts` file is distributed already in `log2(count + 1)` units; the notebook applies an additional `log2(count + 1)` transform on top of that during filtering. This double-transformation doesn't change the DEG calls qualitatively but means reported log2FC values aren't on a strictly "single log2 of raw counts" scale — worth revisiting if exact fold-change magnitudes matter downstream.
 - The analysis subsamples 200 (100/100) of the available samples for tractability; scaling to the full cohort (1,118 Tumor / 137 Normal) would increase statistical power, especially for the underrepresented Normal group.
 - GO enrichment did not return significant terms at the chosen cutoff — likely due to the small upregulated gene set (n=5); relaxing DEG thresholds, using a ranked GSEA approach instead of an overrepresentation test, or increasing sample size could yield more robust pathway-level conclusions.
 - Per-gene Welch's t-tests are simpler than count-based models (e.g., DESeq2, edgeR) that explicitly model RNA-Seq's mean-variance relationship; adopting one of these could improve DEG calling accuracy.
